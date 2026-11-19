@@ -114,4 +114,5 @@ Cada entrada de `config['views']` puede declarar cómo llegar a la vista antes d
 - `entry_text` busca en el árbol de accesibilidad (uiautomator) un nodo cuyo texto o content-desc contenga ese valor y tapea su centro. **Preferido frente a `entry_tap`: es independiente de la resolución del emulador.** Reintenta durante ~6s por si el menú tarda en pintarse.
 - `entry_tap` es el fallback por coordenadas absolutas `[x, y]`: funciona pero queda calibrado a una resolución concreta.
 - `entry_wait_sec` es la espera tras el tap de entrada (default 10s).
-- `cdp_steps` ejecuta acciones dentro del WebView vía CDP una vez en la vista (`click` por selector, `click_text`, `hash`, `eval`, con `wait_sec` por paso).
+- `cdp_steps` ejecuta acciones y sondas dentro del WebView vía CDP una vez en la vista (`spa_path`, `click` / `click_selector`, `click_text` con reintento y detección del diálogo activo real, `type_selector`, `hash`, `eval`, `wait_for_*`, `loading_probe`, `probe_control` y `focus_restore_probe`).
+- Cada corrida limpia las capturas `.png` y los vídeos `.mp4` residuales previos y genera `findings.json` junto a `steps.json` y `report.html` con el veredicto `OK`/`KO` separado de `jira_bugs`.

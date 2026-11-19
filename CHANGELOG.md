@@ -2,6 +2,19 @@
 
 Todas las mejoras relevantes de la herramienta de auditoría lineal de accesibilidad con TalkBack se registran en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y [Semantic Versioning](https://semver.org/lang/es/).
 
+## [0.12.0] - 2026-11-19
+
+### Añadido
+- **Veredicto estructurado `findings.json` y limpieza automática de artefactos (`tb_audit/report.py`, `talkback_audit.py`)**:
+  - Cada corrida y `--rebuild` emiten `findings.json` junto a `steps.json` y `report.html` (incluido en `--pack`) con `verdict` (`OK`/`KO` sobre hallazgos nuevos bloqueantes), `strict_verdict`, `raw_verdict`, `active_rules` (`unmapped_steps` frente a `mapped_jira_keys`) y `jira_regression`.
+  - Limpieza automática de `img/*.png` y `video/*.mp4` previos antes de cada corrida y al regenerar clips de reglas.
+- **Sonda declarativa `focus_restore_probe` en WebView CDP (`tb_audit/cdp.py`, `tb_audit/report.py`)**:
+  - Valida la restauración de foco (WCAG 2.4.3, `TB-FOCUS-001`) al abrir y cerrar modales/drawers (`open_text`/`open_selector` -> `close_text`/`close_selector`), tomando 3 capturas (`screencap_png`), clip `.mp4` automático y tarjeta dedicada en `sec-probes`.
+- **Ampliación de heurísticas en `tb_audit/rules.py`**: detección bidireccional de paradas duplicadas en `checkbox`/`switch` y etiquetas de acción en español filtradas en vistas `en-*`.
+
+### Corregido
+- **Resolución del diálogo activo real y reintento activo (`retry_sec`) en `click_text` (`tb_audit/cdp.py`)**: descarta popovers vacíos y nodos `aria-hidden`/`inert`, soporta `within_dialog_text` con fallback a `<main>` y reintenta durante la hidratación asíncrona de la vista.
+
 ## [0.11.0] - 2026-11-17
 
 ### Añadido

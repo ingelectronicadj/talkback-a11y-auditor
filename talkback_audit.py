@@ -341,7 +341,7 @@ def run_automated(adb_client, ocr_bin, out_dir, nodes0, args, dom_snapshot=None)
             and utt
             and utt not in tested_modals
             and re.search(
-                r"(m[aá]s informaci[oó]n sobre|more information on|select your linked account|eleg[ií] qu[eé]|choose a |order type|tipo de orden)",
+                r"(m[aá]s informaci[oó]n sobre|more information on|select your linked account|eleg[ií] qu[eé]|choose a |eleg[ií]r criptomoneda|order type|tipo de orden)",
                 utt.lower(),
             )
         ):
@@ -535,6 +535,12 @@ def run_self_test():
         assert "TB-NAME-001" in content, "Falta detección TB-NAME-001 desde probe_control"
         assert "sec-probes" in content, "Falta sección sec-probes en report.html"
         assert "copyJiraDraft" in content, "Falta botón Copiar borrador Jira en report.html"
+        import json as _st_json
+
+        fjson_path = os.path.join(tmpdir, "findings.json")
+        assert os.path.isfile(fjson_path), "Falta findings.json en self-test"
+        fjson = _st_json.load(open(fjson_path, encoding="utf-8"))
+        assert fjson.get("verdict") in ("OK", "KO") and fjson["counts"]["active_rules"] >= 4, "findings.json invalido"
         if sys.platform == "darwin":
             vid_files = [f for f in os.listdir(os.path.join(tmpdir, "video")) if f.endswith(".mp4")]
             assert len(vid_files) >= 1, "No se generaron clips .mp4 en macOS durante self-test"
@@ -985,11 +991,19 @@ def main():
         img_dir = os.path.join(cur_out, "img")
         os.makedirs(img_dir, exist_ok=True)
         for old_png in os.listdir(img_dir):
-            if old_png.startswith("step_") and old_png.endswith(".png"):
+            if old_png.endswith(".png"):
                 try:
                     os.remove(os.path.join(img_dir, old_png))
                 except OSError:
                     pass
+        vid_dir = os.path.join(cur_out, "video")
+        if os.path.isdir(vid_dir):
+            for old_mp4 in os.listdir(vid_dir):
+                if old_mp4.endswith(".mp4"):
+                    try:
+                        os.remove(os.path.join(vid_dir, old_mp4))
+                    except OSError:
+                        pass
         orig_steps = args.steps
         args.steps = int(orig_steps or v_spec.get("steps") or 80)
 
@@ -1112,6 +1126,23 @@ def main():
         )
         completed_dirs.append(cur_out)
         print("Reporte: %s" % path)
+        fjson_out = os.path.join(cur_out, "findings.json")
+        if os.path.isfile(fjson_out):
+            import json as _fj
+
+            fd = _fj.load(open(fjson_out, encoding="utf-8"))
+            cnt = fd.get("counts") or {}
+            print(
+                "Veredicto: %s (nuevas bloqueantes=%d, nuevas=%d, activas=%d, jira reproducidos=%d) -> %s"
+                % (
+                    fd.get("verdict", "?"),
+                    cnt.get("new_blocking_rules", 0),
+                    cnt.get("new_rules", 0),
+                    cnt.get("active_rules", 0),
+                    cnt.get("mapped_jira_reproduced", 0),
+                    fjson_out,
+                )
+            )
 
     if len(completed_dirs) > 1 or args.pack:
         suite_dirs = completed_dirs

@@ -145,7 +145,7 @@ def text_a11y_issues(text, expected_locale="es"):
             % text[:80]
         )
     elif exp_en and re.search(
-        r"\b(en el complejo ecosistema|en el actual ecosistema|descripci[oó]n corta|pendiente del equipo|trading volumen)\b",
+        r"\b(en el complejo ecosistema|en el actual ecosistema|descripci[oó]n corta|pendiente del equipo|trading volumen|descargar:|desplazar hacia (?:abajo|arriba)|cerrar modal|seleccionar cuenta|aceptar y continuar)\b",
         text.lower(),
     ):
         issues.append(
@@ -318,14 +318,15 @@ def analyze_sequence_issues(steps):
         cur_s = steps[idx]
         u1 = (prev_s.get("utterance") or "").strip().lower()
         u2 = (cur_s.get("utterance") or "").strip().lower()
-        is_radio_u2 = bool(re.search(r"\b(radio|bot[oó]n de opci[oó]n|en el grupo,\s*opci[oó]n)\b", u2))
-        is_radio_u1 = bool(re.search(r"\b(radio|bot[oó]n de opci[oó]n|en el grupo,\s*opci[oó]n)\b", u1))
+        is_radio_u2 = bool(re.search(r"\b(radio|bot[oó]n de opci[oó]n|en el grupo,\s*opci[oó]n|checkbox|check box|casilla|switch|interruptor)\b", u2))
+        is_radio_u1 = bool(re.search(r"\b(radio|bot[oó]n de opci[oó]n|en el grupo,\s*opci[oó]n|checkbox|check box|casilla|switch|interruptor)\b", u1))
         u1_core = re.sub(r"^[€$£\s]+", "", u1).strip()
+        u2_core = re.sub(r"^[€$£\s]+", "", u2).strip()
         if u1_core and is_radio_u2 and not is_radio_u1 and u1_core in u2:
             if idx >= 2:
                 prev2_u = (steps[idx - 2].get("utterance") or "").strip().lower()
                 prev2_core = re.sub(r"^[€$£\s]+", "", prev2_u).strip()
-                if prev2_core and not re.search(r"\b(radio|bot[oó]n de opci[oó]n)\b", prev2_u) and prev2_core in u2:
+                if prev2_core and not re.search(r"\b(radio|bot[oó]n de opci[oó]n|checkbox|check box|casilla|switch|interruptor)\b", prev2_u) and prev2_core in u2:
                     cur_s.setdefault("seq_issues", []).append(
                         "Contenedor fusionado (WCAG 1.3.2 / 4.1.2): tarjeta selectora genera 3 paradas separadas en TalkBack («%s» -> «%s» -> «%s»)"
                         % (
@@ -338,6 +339,11 @@ def analyze_sequence_issues(steps):
             cur_s.setdefault("seq_issues", []).append(
                 "Contenedor fusionado (WCAG 1.3.2 / 4.1.2): píldora o tarjeta de selección genera paradas duplicadas en TalkBack (primero texto estático «%s» y luego el input «%s»)"
                 % ((prev_s.get("utterance") or "")[:30], (cur_s.get("utterance") or "")[:55])
+            )
+        elif u2_core and len(u2_core) >= 2 and is_radio_u1 and not is_radio_u2 and u2_core in u1:
+            cur_s.setdefault("seq_issues", []).append(
+                "Contenedor fusionado (WCAG 1.3.2 / 4.1.2): píldora o casilla genera paradas duplicadas en TalkBack (primero el input «%s» y luego su etiqueta estática «%s» sin aria-hidden)"
+                % ((prev_s.get("utterance") or "")[:55], (cur_s.get("utterance") or "")[:30])
             )
         b1 = prev_s.get("box")
         b2 = cur_s.get("box")
