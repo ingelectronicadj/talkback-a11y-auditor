@@ -298,12 +298,13 @@ def ocr_step_info(ocr_cmd, png_path, bar_y=None):
             or raw_l.startswith("se activó talkback")
         ):
             continue
+        t = re.sub(r"[\u0400-\u04FF]+", "", t)
         t = re.sub(
             r"\b(TalkBack\s*(menu\.?\s*(Button)?|on|OT)?|Menú de TalkBack\.?\s*(Botón)?|Se activó TalkBack)\b",
             "",
             t,
             flags=re.I,
-        ).strip(" ·.,:")
+        ).strip(" ·.,:-")
         tl = t.lower().strip(" ·.,:")
         if not t or tl in noise or tl.startswith("talkback menu"):
             continue

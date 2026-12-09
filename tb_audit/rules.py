@@ -64,7 +64,47 @@ def is_a11y_relevant(n):
     return any(short.endswith(c) for c in INTERESTING_CLS)
 
 
-def text_a11y_issues(text, expected_locale="es"):
+def is_prose_context(node=None, dom_el=None, utterance=""):
+    """Determina si el elemento enfocado es un párrafo/bloque informativo estático legítimo
+    (sin rol interactivo ni múltiples importes/campos fusionados)."""
+    tag = ((dom_el or {}).get("tag") or "").lower()
+    role = ((dom_el or {}).get("role") or "").lower()
+    u_low = (utterance or "").strip().lower()
+    if tag in ("p", "dd", "blockquote"):
+        amt_p = re.findall(
+            r"(?:[€$£]\s*\d+|\b\d+[.,]\d+\s*(?:euros?|pesos?|d[oó]lares?|ars|usd|eur|btc|eth)\b)",
+            u_low,
+        )
+        return len(amt_p) < 2
+    if node and node.get("clickable"):
+        return False
+    if tag in ("button", "a", "input", "select", "textarea") or role in (
+        "button",
+        "link",
+        "tab",
+        "radio",
+        "checkbox",
+        "option",
+        "menuitem",
+        "combobox",
+        "switch",
+    ):
+        return False
+    if re.search(
+        r"\b(button|bot[oó]n|link|v[ií]nculo|enlace|tab|pesta[ñn]a|radio|checkbox|check box|casilla|combobox|edit|edici[oó]n)\b",
+        u_low[-40:],
+    ):
+        return False
+    amt_hits = re.findall(
+        r"(?:[€$£]\s*\d+|\b\d+[.,]\d+\s*(?:euros?|pesos?|d[oó]lares?|ars|usd|eur|btc|eth)\b)",
+        u_low,
+    )
+    if len(amt_hits) >= 2:
+        return False
+    return True
+
+
+def text_a11y_issues(text, expected_locale="es", allow_prose=False):
     """Heurísticas sobre cualquier texto/etiqueta o utterance anunciada."""
     issues = []
     if not text:
@@ -102,7 +142,7 @@ def text_a11y_issues(text, expected_locale="es"):
             % text[:60]
         )
     words = text.split()
-    if len(words) >= 18:
+    if len(words) >= 18 and not allow_prose:
         issues.append(
             "Contenedor fusionado (WCAG 1.3.2): %d palabras en un único anuncio; dificulta navegar elementos por separado"
             % len(words)
@@ -184,13 +224,14 @@ def text_a11y_issues(text, expected_locale="es"):
     return issues
 
 
-def node_issues(node, expected_locale="es"):
+def node_issues(node, expected_locale="es", dom_el=None):
     issues = []
     text_vis = (node.get("text") or "").strip()
     desc = (node.get("desc") or "").strip()
     label = desc or text_vis
     cls_short = (node.get("cls") or "").split(".")[-1]
-    issues.extend(text_a11y_issues(label, expected_locale=expected_locale))
+    allow_prose = is_prose_context(node=node, dom_el=dom_el, utterance=label)
+    issues.extend(text_a11y_issues(label, expected_locale=expected_locale, allow_prose=allow_prose))
     if any(cls_short.endswith(k) for k in ("ImageView", "ImageButton")) and not label:
         issues.append(
             "Contenido no textual (WCAG 1.1.1): imagen o icono sin texto alternativo (contentDescription)"
@@ -215,10 +256,12 @@ def node_issues(node, expected_locale="es"):
         )
     if node.get("clickable") and node.get("bounds"):
         x1, y1, x2, y2 = node["bounds"]
-        if 0 < (x2 - x1) < 44 or 0 < (y2 - y1) < 44:
+        w, h = (x2 - x1), (y2 - y1)
+        is_inline_link = bool((dom_el or {}).get("isInlineLink"))
+        if not is_inline_link and (0 < w < 23.5 or 0 < h < 23.5):
             issues.append(
-                "Tamaño del objetivo (WCAG 2.5.8): área táctil de %dx%d px inferior al mínimo recomendado"
-                % (x2 - x1, y2 - y1)
+                "Tamaño del objetivo (WCAG 2.5.8): área táctil de %dx%d px inferior al mínimo normativo de 24x24 CSS px"
+                % (w, h)
             )
     return issues
 

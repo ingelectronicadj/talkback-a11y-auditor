@@ -446,11 +446,13 @@ def run_self_test():
         "clickable": True,
         "focusable": True,
         "checked": "false",
-        "bounds": (10, 10, 40, 40),
+        "bounds": (10, 10, 30, 30),
         "pkg": "com.example.app",
     }
     n_iss = node_issues(sample_node, expected_locale="es")
     assert any("1.1.1" in x for x in n_iss) and any("2.5.8" in x for x in n_iss), "Fallo node_issues con expected_locale"
+    long_prose = " ".join(["informativo"] * 30)
+    assert not any("1.3.2" in x for x in text_a11y_issues(long_prose, expected_locale="es", allow_prose=True)), "Prosa estatica no debe marcar TB-MERGE-001"
 
     def _write_min_png(path, rgb=(30, 41, 59)):
         import struct
@@ -700,7 +702,7 @@ def main():
         metavar="NAME",
         help="nombre del perfil en profiles/<NAME>.local.json (ej. app_staging, app_qa)",
     )
-    ap.add_argument("--config", metavar="FILE", help="archivo JSON de configuración opcional")
+    ap.add_argument("--config", "-c", metavar="FILE", help="archivo JSON de configuración opcional")
     ap.add_argument("--check-bundle", action="store_true", help="consulta versions.json del CDN híbrido configurado en el perfil y muestra versión/fecha")
     ap.add_argument("--self-test", action="store_true", help="ejecuta autovalidación interna sin emulador y sale")
     ap.add_argument("--doctor", action="store_true", help="preflight del entorno (SDK, emulador, TalkBack, OCR, endpoints SSO/CDN) y sale")
@@ -709,8 +711,9 @@ def main():
     ap.add_argument("--init", action="store_true", help="asistente interactivo para elegir/instalar la app objetivo y guardar config.local.json")
     ap.add_argument(
         "--view",
+        action="append",
         metavar="VIEW_ID",
-        help="ID de vista declarada en config['views'] (ej. home, detail, checkout, o 'all' para ejecutar todas)",
+        help="ID(s) de vista declarada en config['views'] (repetible, coma o 'all')",
     )
     ap.add_argument("--view-title", metavar="TITLE", help="título descriptivo de la vista para la cabecera y pestaña del reporte")
     ap.add_argument("--steps", type=int, default=None, help="máx. de avances de foco (default 80 o según --view)")
@@ -922,19 +925,23 @@ def main():
             print("      [auto-pkg] detectada app en primer plano: %s" % fg_pkg)
 
     views_cfg = cfg.get("views") or {}
-    if args.view and args.view.lower() == "all":
+    raw_views = []
+    for item in args.view or []:
+        raw_views.extend(v.strip() for v in item.split(",") if v.strip())
+    if any(v.lower() == "all" for v in raw_views):
         view_queue = list(views_cfg.keys())
-    elif args.view:
-        if args.view not in views_cfg:
+    elif raw_views:
+        missing = [v for v in raw_views if v not in views_cfg]
+        if missing:
             raise SystemExit(
-                "Vista '%s' no encontrada en config['views'] (disponibles: %s)"
-                % (args.view, ", ".join(views_cfg.keys()) or "ninguna")
+                "Vista(s) '%s' no encontrada(s) en config['views'] (disponibles: %s)"
+                % (", ".join(missing), ", ".join(views_cfg.keys()) or "ninguna")
             )
-        view_queue = [args.view]
+        view_queue = raw_views
     else:
         view_queue = [None]
 
-    if args.refresh and not args.view:
+    if args.refresh and not raw_views:
         print("[0/4] Refrescando sesión SSO...")
         try:
             _refresh_session(cfg)
@@ -952,7 +959,7 @@ def main():
         except Exception as e:
             print("      ERROR en login: %s" % e)
 
-    if not args.view:
+    if not raw_views:
         if args.no_setup:
             print("[1/4] Omitiendo setup (--no-setup): TalkBack debe estar activo")
             if cfg.get("app_pkg"):

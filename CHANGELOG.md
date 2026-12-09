@@ -2,6 +2,23 @@
 
 Todas las mejoras relevantes de la herramienta de auditoría lineal de accesibilidad con TalkBack se registran en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y [Semantic Versioning](https://semver.org/lang/es/).
 
+## [0.13.0] - 2026-12-09
+
+### Añadido
+- **Resolucion DNS sobre VPN corporativa (`tb_audit/doctor.py`, `tb_audit/sso.py`)**:
+  - Cuando `socket.getaddrinfo` de macOS no propaga el resolver interno en dominios corporativos (`.hrz.corp`, `.ok-cloud.net`), resuelve via `dig` contra el DNS corporativo y ejecuta `curl --resolve` tanto en `--doctor` como en `sso.py`.
+- **Unificacion de CLI y alias de cliente ADB (`talkback_audit.py`, `tb_audit/adb_client.py`)**:
+  - Alias corto `-c` para `--config` y soporte de multiples vistas en una misma sesion (`--view v1,v2` o `--view v1 --view v2`).
+  - Alias `enable_talkback` / `disable_talkback` sobre `AdbClient` usando `settings delete secure enabled_accessibility_services` (compatible con Android 15/16 SDK 36).
+
+### Corregido
+- **Eliminacion de fuga OCR cirilica sobre tarjetas con fondo claro (`tb_ocr_vision.swift`, `tb_audit/vision.py`)**:
+  - Acota el aplanado de pixeles estrictamente a las filas detectadas del toast oscuro de TalkBack (`bandRows`), desactiva `automaticallyDetectsLanguage` en Apple Vision, exige `confidence >= 0.35` y limpia cualquier caracter cirilico residual del subtitulo.
+- **Eliminacion de falsos positivos en `TB-MERGE-001`, `TB-TARGET-001` y `TB-NAME-001` (`tb_audit/rules.py`, `tb_audit/cdp.py`, `tb_audit/report.py`)**:
+  - `TB-MERGE-001`: excluye parrafos y avisos legales estaticos legitimos mediante `is_prose_context`.
+  - `TB-TARGET-001`: alinea el umbral de WCAG 2.2 AA (2.5.8) a `< 24x24 CSS px` (`23.5 px`) y respeta enlaces inline dentro de bloques de texto.
+  - `TB-NAME-001` (`nestedSpanAria`): descarta `span[aria-label]` internos redundantes cuando el enlace o boton padre ya tiene texto accesible propio completo, y evita imputar el hallazgo al ultimo paso cuando no existe coincidencia textual ni de selector.
+
 ## [0.12.0] - 2026-11-19
 
 ### Añadido

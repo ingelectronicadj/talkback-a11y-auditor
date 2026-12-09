@@ -96,8 +96,8 @@ print("#META\tsize=\(width),\(height)\tbox=\(boxStr)\tbar=\(barStr)\tsig=\(sigVa
 // En la franja de la barra de TalkBack (y: 0.845 .. 0.960), el texto real de TalkBack
 // es blanco brillante (R,G,B >= 175). El texto de la app que se transparenta detrás
 // es oscuro/gris. Aplanamos todo píxel no blanco en esa banda a gris oscuro uniforme.
-let yStart = Int(Double(height) * 0.845)
-let yEnd = Int(Double(height) * 0.936)
+let yStart = (bandRows.count >= 6) ? max(0, bandRows.first! - 4) : Int(Double(height) * 0.875)
+let yEnd = (bandRows.count >= 6) ? min(height, bandRows.last! + 4) : Int(Double(height) * 0.930)
 let xStart = Int(Double(width) * 0.03)
 let xEnd = Int(Double(width) * 0.97)
 
@@ -108,10 +108,10 @@ for y in yStart..<yEnd {
         let r = rawData[idx]
         let g = rawData[idx + 1]
         let b = rawData[idx + 2]
-        if r < 170 || g < 170 || b < 170 {
-            rawData[idx] = 58
-            rawData[idx + 1] = 58
-            rawData[idx + 2] = 58
+        if r < 185 || g < 185 || b < 185 {
+            rawData[idx] = 48
+            rawData[idx + 1] = 48
+            rawData[idx + 2] = 48
         }
     }
 }
@@ -120,7 +120,10 @@ let cleanCG = ctx.makeImage() ?? srcCG
 
 let req = VNRecognizeTextRequest()
 req.recognitionLevel = .accurate
-req.recognitionLanguages = ["es-ES", "en-US"]
+req.recognitionLanguages = ["es-ES", "en-US", "pt-BR"]
+if #available(macOS 13.0, *) {
+    req.automaticallyDetectsLanguage = false
+}
 req.usesLanguageCorrection = true
 
 let handler = VNImageRequestHandler(cgImage: cleanCG)
@@ -132,7 +135,7 @@ do {
 }
 
 for obs in req.results ?? [] {
-    if let s = obs.topCandidates(1).first {
+    if let s = obs.topCandidates(1).first, s.confidence >= 0.35 {
         let b = obs.boundingBox // origen bottom-left en Vision -> convertir a top-left
         print(String(format: "%.4f,%.4f,%.4f,%.4f\t%@",
                      b.origin.x, 1.0 - b.origin.y - b.size.height,

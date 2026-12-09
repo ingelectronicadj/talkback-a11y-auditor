@@ -215,6 +215,9 @@ class AdbClient:
         self.run(["shell", "settings", "delete", "secure", "enabled_accessibility_services"], check=False)
         self.run(["shell", "settings", "put", "secure", "accessibility_enabled", "0"], check=False)
 
+    enable_talkback = talkback_on
+    disable_talkback = talkback_off
+
     def tap(self, x, y):
         self.run(["shell", "input", "tap", str(x), str(y)])
 

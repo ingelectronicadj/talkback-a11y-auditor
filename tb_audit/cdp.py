@@ -226,7 +226,7 @@ DOM_EXTRACT_JS = r"""
     const ariaHidden = el.getAttribute('aria-hidden') || '';
     const ariaLive = el.getAttribute('aria-live') || '';
     const tabindex = el.getAttribute('tabindex') || '';
-    const nestedSpanAria = (!ariaLabel && (tag === 'button' || tag === 'a'))
+    const rawNestedSpanAria = (!ariaLabel && !ariaLabelledby && (tag === 'button' || tag === 'a'))
       ? (el.querySelector('span[aria-label]:not([role]), div[aria-label]:not([role])')?.getAttribute('aria-label') || '').trim()
       : '';
     const hasUiLibAttr = Array.from(el.attributes || []).some(a => /^data-[a-z]{2,6}-id$/i.test(a.name))
@@ -272,6 +272,10 @@ DOM_EXTRACT_JS = r"""
       }
       label = (clone.innerText || clone.textContent || el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
     }
+    const nestedSpanAria = (rawNestedSpanAria && (!label || !label.toLowerCase().includes(rawNestedSpanAria.toLowerCase())))
+      ? rawNestedSpanAria
+      : '';
+    const isInlineLink = tag === 'a' && !!el.closest('p, li, dd, blockquote') && window.getComputedStyle(el).display === 'inline';
     if (!label && tag !== 'svg' && tag !== 'img' && tag !== 'input' && !ariaLive && !nestedSpanAria) continue;
     let sel = tag;
     if (id) sel += '#' + id;
@@ -306,6 +310,7 @@ DOM_EXTRACT_JS = r"""
       poeditorKey: keyMeta ? keyMeta.key : '',
       poeditorOrigin: keyMeta ? keyMeta.origin : (hasUiLibAttr ? 'Origen: Componente de Librería UI (Design System)' : 'Origen: Código Front-End de la Vista'),
       nestedSpanAria,
+      isInlineLink,
       inputPlaceholderOnly,
       comboboxMissingValue,
       unlabelledScrollRegion,
