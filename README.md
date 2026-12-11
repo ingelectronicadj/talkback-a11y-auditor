@@ -1,6 +1,6 @@
-# TalkBack Audit (`v0.12.0`)
+# TalkBack Audit (`v0.14.0`)
 
-Herramienta de auditoría lineal de accesibilidad para **Android TalkBack** sobre emuladores Android - equivalente a **NVDA Speech Viewer / Accessibility Insights** para aplicaciones **nativas (Android Views), Jetpack Compose e híbridas (WebView)**.
+Herramienta de auditoría lineal de accesibilidad para **Android TalkBack** sobre **teléfonos Android físicos reales (USB / Wi-Fi)** y **emuladores Android** - equivalente a **NVDA Speech Viewer / Accessibility Insights** para aplicaciones **nativas (Android Views), Jetpack Compose e híbridas (WebView)**.
 
 Automatiza o asiste el recorrido lineal con TalkBack, captura la imagen y el anuncio hablado real de cada paso desde la barra oficial de subtítulos de TalkBack (`Display speech output`), inspecciona en vivo el árbol DOM / ARIA e `IndexedDB` de WebViews mediante **Chrome DevTools Protocol (CDP)**, evalúa **16 reglas de accesibilidad (`TB-*`) mapeadas a los 86 criterios oficiales de WCAG 2.2 (A / AA / AAA)** y genera un reporte ejecutivo interactivo (`report.html` + `steps.json` + portada maestra `index.html`).
 
@@ -50,10 +50,16 @@ cp config.example.json config.local.json
 python3 talkback_audit.py --doctor
 ```
 
-### Auditar cualquier aplicación Android
+### Auditar cualquier aplicación Android (teléfono físico USB o emulador)
 
 ```bash
-# Opción A: Instalar un archivo .apk nuevo y auditarlo directamente (detecta su packageName solo)
+# Ver qué teléfonos físicos USB y emuladores están conectados en ADB
+python3 talkback_audit.py --list-devices
+
+# Opción A1 (Teléfono físico USB): Instalar un .apk y auditarlo en el móvil real (con puente VPN USB opcional)
+python3 talkback_audit.py --real-device --usb-proxy --apk ~/Downloads/mi_app.apk --record --out reportes/mi_vista
+
+# Opción A2 (Emulador): Instalar un archivo .apk nuevo y auditarlo directamente (detecta su packageName solo)
 python3 talkback_audit.py --apk ~/Downloads/mi_app.apk --out reportes/mi_vista
 
 # Opción B: Ver qué apps están instaladas en el emulador (marca cuál está activa en pantalla)

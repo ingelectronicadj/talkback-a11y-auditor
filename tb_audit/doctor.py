@@ -136,29 +136,38 @@ def run_doctor(cfg, adb_client=None):
     else:
         warn("OCR no disponible -> el reporte caerá a modo degradado (solo árbol uiautomator)")
 
-    print("\nEmulador Android")
-    online = []
-    if adb_ok:
+    print("\nDispositivo / Emulador Android")
+    devs = []
+    if adb_ok and adb_client:
         try:
-            out = subprocess.run(
-                [adb, "devices"], capture_output=True, timeout=10
-            ).stdout.decode("utf-8", "replace")
-            online = [
-                ln.split("\t")[0]
-                for ln in out.splitlines()
-                if "\tdevice" in ln and not ln.startswith("List")
-            ]
+            devs = adb_client.list_devices()
         except Exception:
-            pass
+            devs = []
+    elif adb_ok:
+        from .adb_client import AdbClient
+
+        try:
+            devs = AdbClient().list_devices()
+        except Exception:
+            devs = []
+    unauth = [d for d in devs if d["state"] == "unauthorized"]
+    online = [d["serial"] for d in devs if d["state"] == "device"]
+    for u in unauth:
+        warn("telefono fisico %s pendiente de aceptar dialogo RSA de Depuracion USB" % u["serial"])
     if not online:
-        warn("ningún dispositivo online en 'adb devices' -> arranca el AVD o pasa --avd")
+        warn("ningún dispositivo online en 'adb devices' -> conecta un telefono USB (--real-device) o arranca un AVD (--avd)")
     else:
+        for d in devs:
+            if d["state"] == "device":
+                kind = "Emulador" if d["is_emulator"] else "Telefono fisico USB"
+                ok("%s online: %s (%s, Android %s, SDK %s)" % (
+                    kind, d["serial"], d["model"], d["android_release"] or "?", d["sdk"] or "?"
+                ))
         dev = (
             adb_client.device
             if adb_client and adb_client.device in online
             else online[0]
         )
-        ok("dispositivo online: %s" % dev)
 
         def sh(args):
             return subprocess.run(

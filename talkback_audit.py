@@ -705,8 +705,11 @@ def main():
     ap.add_argument("--config", "-c", metavar="FILE", help="archivo JSON de configuración opcional")
     ap.add_argument("--check-bundle", action="store_true", help="consulta versions.json del CDN híbrido configurado en el perfil y muestra versión/fecha")
     ap.add_argument("--self-test", action="store_true", help="ejecuta autovalidación interna sin emulador y sale")
-    ap.add_argument("--doctor", action="store_true", help="preflight del entorno (SDK, emulador, TalkBack, OCR, endpoints SSO/CDN) y sale")
-    ap.add_argument("--list-apps", action="store_true", help="lista las apps instaladas en el emulador (marcando la activa en pantalla) y sale")
+    ap.add_argument("--doctor", action="store_true", help="preflight del entorno (SDK, dispositivo fisico/emulador, TalkBack, OCR, endpoints SSO/CDN) y sale")
+    ap.add_argument("--list-devices", action="store_true", help="lista los telefonos fisicos USB y emuladores conectados en adb y sale")
+    ap.add_argument("--real-device", action="store_true", help="exige ejecutar sobre un telefono Android fisico conectado por USB/Wi-Fi (sin arrancar AVD ni consola QEMU)")
+    ap.add_argument("--usb-proxy", action="store_true", help="enruta HTTP/HTTPS del dispositivo por el tunel VPN del Mac mediante adb reverse")
+    ap.add_argument("--list-apps", action="store_true", help="lista las apps instaladas en el dispositivo (marcando la activa en pantalla) y sale")
     ap.add_argument("--apk", metavar="APK_FILE", help="instala un archivo .apk en el emulador, detecta su packageName y lo usa como app objetivo")
     ap.add_argument("--init", action="store_true", help="asistente interactivo para elegir/instalar la app objetivo y guardar config.local.json")
     ap.add_argument(
@@ -893,7 +896,19 @@ def main():
             raise SystemExit(1)
 
     adb_client = AdbClient(device=cfg["device"], timeout=cfg["adb_timeout"])
-    adb_client.ensure_emulator_running(avd_name=args.avd)
+    if args.list_devices:
+        devs = adb_client.list_devices()
+        print("Dispositivos Android detectados en ADB (%d):" % len(devs))
+        for idx, d in enumerate(devs, 1):
+            kind = "EMULADOR" if d["is_emulator"] else "FISICO"
+            print("  %2d. [%s] %-22s | %-24s | Android %-5s (SDK %-3s) | %s" % (
+                idx, kind, d["serial"], d["model"], d["android_release"] or "?", d["sdk"] or "?", d["state"]
+            ))
+        return
+
+    adb_client.ensure_emulator_running(avd_name=args.avd, require_physical=getattr(args, "real_device", False))
+    if getattr(args, "usb_proxy", False):
+        adb_client.start_usb_vpn_proxy()
     target_loc = args.locale or cfg.get("locale") or ""
     if target_loc:
         adb_client.ensure_locale(target_loc)
@@ -1171,6 +1186,8 @@ def main():
             print("Portada maestra: %s" % idx_p)
         if zip_p:
             print("Paquete ZIP:     %s" % zip_p)
+
+    adb_client.stop_usb_vpn_proxy()
 
     if args.stop_talkback:
         adb_client.talkback_off()

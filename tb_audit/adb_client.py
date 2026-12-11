@@ -53,31 +53,115 @@ class AdbClient:
         self.device = device
         self.timeout = timeout
         self._screen_size = None
+        self._is_emu_cache = None
+        self._usb_proxy_proc = None
         self._rec_proc = None
         self._rec_remote = None
         sdk_root = find_sdk_root()
         self.adb_bin = sdk_bin(sdk_root, "platform-tools", "adb")
         self.emulator_bin = sdk_bin(sdk_root, "emulator", "emulator")
 
-    def ensure_emulator_running(self, avd_name=None, boot_timeout=120):
-        """Si no hay emulador activo en `adb devices`, arranca el AVD automáticamente
-        y espera a `sys.boot_completed=1`."""
+    def list_devices(self):
+        """Lista todos los dispositivos Android visibles en `adb devices -l` (fisicos USB/Wi-Fi y emuladores)."""
         out = subprocess.run(
-            [self.adb_bin, "devices"],
+            [self.adb_bin, "devices", "-l"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             check=False,
             timeout=10,
         ).stdout.decode("utf-8", "replace")
-        online = [
-            ln.split("\t")[0]
-            for ln in out.splitlines()
-            if "\tdevice" in ln and not ln.startswith("List")
-        ]
-        if self.device in online:
+        devs = []
+        for ln in out.splitlines():
+            ln = ln.strip()
+            if not ln or ln.startswith("List of devices") or ln.startswith("*"):
+                continue
+            parts = ln.split()
+            if len(parts) < 2:
+                continue
+            serial, state = parts[0], parts[1]
+            meta = dict(kv.split(":", 1) for kv in parts[2:] if ":" in kv)
+            is_emu = serial.startswith("emulator-")
+            model = meta.get("model", "").replace("_", " ")
+            rel = ""
+            sdk = ""
+            if state == "device":
+                qemu = subprocess.run(
+                    [self.adb_bin, "-s", serial, "shell", "getprop", "ro.kernel.qemu"],
+                    capture_output=True, text=True, timeout=5,
+                ).stdout.strip()
+                is_emu = is_emu or (qemu == "1")
+                if not model:
+                    model = subprocess.run(
+                        [self.adb_bin, "-s", serial, "shell", "getprop", "ro.product.model"],
+                        capture_output=True, text=True, timeout=5,
+                    ).stdout.strip()
+                rel = subprocess.run(
+                    [self.adb_bin, "-s", serial, "shell", "getprop", "ro.build.version.release"],
+                    capture_output=True, text=True, timeout=5,
+                ).stdout.strip()
+                sdk = subprocess.run(
+                    [self.adb_bin, "-s", serial, "shell", "getprop", "ro.build.version.sdk"],
+                    capture_output=True, text=True, timeout=5,
+                ).stdout.strip()
+            devs.append({
+                "serial": serial,
+                "state": state,
+                "is_emulator": is_emu,
+                "model": model or serial,
+                "android_release": rel,
+                "sdk": sdk,
+            })
+        return devs
+
+    def is_emulator(self):
+        """True si el dispositivo activo es un emulador Android (QEMU), False si es un telefono fisico."""
+        if self._is_emu_cache is not None:
+            return self._is_emu_cache
+        if (self.device or "").startswith("emulator-"):
+            self._is_emu_cache = True
+            return True
+        qemu = self.run(["shell", "getprop", "ro.kernel.qemu"], check=False).strip()
+        self._is_emu_cache = qemu == "1"
+        return self._is_emu_cache
+
+    def ensure_emulator_running(self, avd_name=None, boot_timeout=120, require_physical=False):
+        """Resuelve el dispositivo Android objetivo:
+        - Si `require_physical=True` (--real-device): exige un telefono fisico conectado por USB/Wi-Fi.
+        - En modo normal: usa el dispositivo fisico o emulador ya online, o arranca el AVD si no hay ninguno."""
+        devs = self.list_devices()
+        unauth = [d for d in devs if d["state"] == "unauthorized"]
+        online = [d for d in devs if d["state"] == "device"]
+        phys = [d for d in online if not d["is_emulator"]]
+
+        if require_physical:
+            if self.device and any(d["serial"] == self.device for d in phys):
+                self._is_emu_cache = False
+                return self.device
+            if phys:
+                self.device = phys[0]["serial"]
+                self._is_emu_cache = False
+                print("      [dispositivo fisico] conectado -> %s (%s, Android %s)" % (
+                    phys[0]["model"], phys[0]["serial"], phys[0]["android_release"] or "?"
+                ))
+                return self.device
+            if unauth:
+                raise RuntimeError(
+                    "Telefono fisico detectado (%s) pero pendiente de autorizar depuracion USB -> acepta el dialogo RSA en la pantalla del movil."
+                    % unauth[0]["serial"]
+                )
+            raise RuntimeError(
+                "No se detecto ningun telefono Android fisico en 'adb devices'. Conecta el movil por USB con 'Depuracion por USB' activa."
+            )
+
+        online_serials = [d["serial"] for d in online]
+        if self.device in online_serials and not avd_name:
+            self._is_emu_cache = None
             return self.device
-        if online and not avd_name:
-            self.device = online[0]
+        if online_serials and not avd_name:
+            # Preferir telefono fisico conectado si el usuario no fijo serial ni --avd
+            pick = phys[0] if phys else online[0]
+            self.device = pick["serial"]
+            self._is_emu_cache = pick["is_emulator"]
             return self.device
         if not avd_name:
             avds = (
@@ -144,16 +228,29 @@ class AdbClient:
             or "desconocido"
         )
         sdk = self.run(["shell", "getprop", "ro.build.version.sdk"], check=False).strip()
-        return {"device": self.device, "locale": locale, "sdk": sdk}
+        model = self.run(["shell", "getprop", "ro.product.model"], check=False).strip()
+        rel = self.run(["shell", "getprop", "ro.build.version.release"], check=False).strip()
+        return {
+            "device": self.device,
+            "locale": locale,
+            "sdk": sdk,
+            "model": model,
+            "android_release": rel,
+            "is_emulator": self.is_emulator(),
+        }
 
     def ensure_locale(self, target_locale):
-        """Asegura que el idioma principal del emulador coincida con `target_locale` (ej. 'es-AR' o 'en-US')."""
+        """Asegura que el idioma principal del emulador coincida con `target_locale` (ej. 'es-AR' o 'en-US').
+        En dispositivo fisico no modifica ajustes globales del telefono del usuario (solo informa si difiere)."""
         if not target_locale:
             return None
         cur = self.run(["shell", "getprop", "persist.sys.locale"], check=False).strip()
         if not cur:
             cur = self.run(["shell", "settings", "get", "system", "system_locales"], check=False).strip().split(",")[0]
         if cur.lower().startswith(target_locale.lower()[:2]):
+            return cur
+        if not self.is_emulator():
+            print("      [locale] telefono fisico en '%s' (no se altera automaticamente; cambia el idioma en Ajustes si necesitas '%s')" % (cur or "?", target_locale))
             return cur
         print("      [locale] cambiando idioma del emulador de '%s' a '%s'..." % (cur or "?", target_locale))
         self.talkback_off()
@@ -201,15 +298,27 @@ class AdbClient:
         print("      [locale] idioma activo -> %s" % (new_loc or target_locale))
         return new_loc or target_locale
 
-    def talkback_on(self):
-        self.run(["shell", "settings", "put", "secure", "enabled_accessibility_services", TALKBACK_SVC])
-        self.run(["shell", "settings", "put", "secure", "accessibility_enabled", "1"])
+    def _is_talkback_bound(self):
         dump = self.run(["shell", "dumpsys", "accessibility"], check=False)
-        if "Bound services:{Service[" not in dump and "TalkBack" not in dump.split("Bound services:")[-1][:300]:
-            self.talkback_off()
-            time.sleep(0.9)
-            self.run(["shell", "settings", "put", "secure", "enabled_accessibility_services", TALKBACK_SVC])
-            self.run(["shell", "settings", "put", "secure", "accessibility_enabled", "1"])
+        return "Bound services:{Service[" in dump or "TalkBack" in dump.split("Bound services:")[-1][:350]
+
+    def talkback_on(self):
+        self.run(["shell", "settings", "put", "secure", "enabled_accessibility_services", TALKBACK_SVC], check=False)
+        self.run(["shell", "settings", "put", "secure", "accessibility_enabled", "1"], check=False)
+        if not self._is_talkback_bound():
+            if self.is_emulator():
+                self.talkback_off()
+                time.sleep(0.9)
+                self.run(["shell", "settings", "put", "secure", "enabled_accessibility_services", TALKBACK_SVC], check=False)
+                self.run(["shell", "settings", "put", "secure", "accessibility_enabled", "1"], check=False)
+            else:
+                print("      [dispositivo fisico] Activa TalkBack en el telefono (manten pulsados Subir+Bajar volumen 3 s o Ajustes > Accesibilidad > TalkBack)...")
+                t0 = time.time()
+                while time.time() - t0 < 45:
+                    if self._is_talkback_bound():
+                        print("      [dispositivo fisico] TalkBack detectado activo.")
+                        break
+                    time.sleep(1.5)
 
     def talkback_off(self):
         self.run(["shell", "settings", "delete", "secure", "enabled_accessibility_services"], check=False)
@@ -217,6 +326,35 @@ class AdbClient:
 
     enable_talkback = talkback_on
     disable_talkback = talkback_off
+
+    def start_usb_vpn_proxy(self, port=18888):
+        """Levanta un proxy HTTP CONNECT local en el Mac y lo expone al telefono por USB (`adb reverse`)
+        para que el dispositivo fisico pueda alcanzar entornos QA/PRE tras la VPN corporativa del Mac."""
+        self.stop_usb_vpn_proxy()
+        js = (
+            'const http=require("http"),net=require("net");'
+            'const s=http.createServer((q,r)=>{r.writeHead(502);r.end();});'
+            's.on("connect",(q,c,h)=>{const [host,p]=(q.url||"").split(":");'
+            'const u=net.connect(Number(p)||443,host,()=>{c.write("HTTP/1.1 200 Connection Established\\r\\n\\r\\n");'
+            'if(h&&h.length)u.write(h);u.pipe(c);c.pipe(u);});'
+            'u.on("error",()=>c.destroy());c.on("error",()=>u.destroy());});'
+            f's.listen({int(port)},"127.0.0.1");'
+        )
+        self._usb_proxy_proc = subprocess.Popen(["node", "-e", js], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(0.4)
+        self.run(["reverse", "tcp:%d" % port, "tcp:%d" % port], check=False)
+        self.run(["shell", "settings", "put", "global", "http_proxy", "127.0.0.1:%d" % port], check=False)
+        print("      [usb-proxy] tunel VPN USB activo en 127.0.0.1:%d (`adb reverse`)" % port)
+
+    def stop_usb_vpn_proxy(self):
+        if self._usb_proxy_proc is not None:
+            self.run(["shell", "settings", "put", "global", "http_proxy", ":0"], check=False)
+            self.run(["reverse", "--remove-all"], check=False)
+            try:
+                self._usb_proxy_proc.terminate()
+            except Exception:
+                pass
+            self._usb_proxy_proc = None
 
     def tap(self, x, y):
         self.run(["shell", "input", "tap", str(x), str(y)])
@@ -417,8 +555,13 @@ class AdbClient:
         return None
 
     def emu_swipe(self, backward=False, y=None, steps=12, dur=0.10):
-        """Inyecta un gesto de swipe horizontal real por la consola QEMU del emulador
-        (`event mouse <x> <y> 0 1`), escalado a la resolucion real del AVD."""
+        """Avanza/retrocede linealmente en TalkBack:
+        - En emulador: inyecta gesto swipe capacitivo por consola QEMU.
+        - En telefono fisico USB: usa el Default Keymap oficial de TalkBack (`Alt + DPAD_RIGHT` / `Alt + DPAD_LEFT`),
+          que recorre exactamente el mismo arbol de accesibilidad lineal sin requerir QEMU ni root."""
+        if not self.is_emulator():
+            self.run(["shell", "input", "keycombination", "57", "21" if backward else "22"], check=False)
+            return
         sw, sh = self.get_screen_size()
         if y is None:
             y = int(sh * 0.47)
@@ -444,8 +587,9 @@ class AdbClient:
 
     def emu_explore_touch(self, x=None, y=None):
         """Inyecta un gesto 'Explore by touch' (tocar y deslizar 24px durante ~320ms)
-        por la consola QEMU del emulador, moviendo el foco de TalkBack al elemento en
-        (x, y) SIN activarlo. Si x/y son None usa el centro del header (0.50*W, 0.075*H)."""
+        por la consola QEMU del emulador; en telefono fisico es no-op seguro."""
+        if not self.is_emulator():
+            return
         sw, sh = self.get_screen_size()
         if x is None:
             x = int(sw * 0.50)
@@ -469,7 +613,12 @@ class AdbClient:
             s.close()
 
     def emu_double_tap(self, x=None, y=None):
-        """Inyecta un doble tap real por la consola QEMU del emulador (activar elemento enfocado en TalkBack)."""
+        """Activa el elemento actualmente enfocado en TalkBack:
+        - En emulador: doble tap capacitivo real por consola QEMU.
+        - En telefono fisico USB: atajo oficial de TalkBack (`Alt + ENTER`, keycodes 57 + 66)."""
+        if not self.is_emulator():
+            self.run(["shell", "input", "keycombination", "57", "66"], check=False)
+            return
         sw, sh = self.get_screen_size()
         if x is None:
             x = int(sw * 0.50)
@@ -517,9 +666,9 @@ class AdbClient:
                 time.sleep(0.6)
 
     def set_network_delay(self, delay_ms=0):
-        """Aplica latencia de red en el emulador (ms) para poder observar skeletons
-        y anuncios 'Cargando {título}' cuando la carga normal es muy rápida."""
-        self.run(["emu", "network", "delay", str(int(delay_ms))], check=False)
+        """Aplica latencia de red en el emulador (ms); en telefono fisico es no-op seguro."""
+        if self.is_emulator():
+            self.run(["emu", "network", "delay", str(int(delay_ms))], check=False)
 
     def get_foreground_package(self):
         """Devuelve (package_name, activity_name) de la app actualmente visible en primer plano."""
@@ -574,9 +723,9 @@ class AdbClient:
             raise RuntimeError("No se encontró el archivo APK: %s" % apk_abs)
         before = set(self.list_installed_apps())
         pkg_hint = self._extract_apk_package_host(apk_abs)
-        print("      [apk] instalando %s ..." % os.path.basename(apk_abs))
+        print("      [apk] instalando %s en %s ..." % (os.path.basename(apk_abs), self.device))
         subprocess.run(
-            [self.adb_bin, "-s", self.device, "install", "-r", apk_abs],
+            [self.adb_bin, "-s", self.device, "install", "-r", "-g", apk_abs],
             check=True,
             timeout=180,
         )

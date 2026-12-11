@@ -2,6 +2,14 @@
 
 Todas las mejoras relevantes de la herramienta de auditoría lineal de accesibilidad con TalkBack se registran en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y [Semantic Versioning](https://semver.org/lang/es/).
 
+## [0.14.0] - 2026-12-11
+
+### Añadido
+- **Soporte nativo completo para telefonos Android fisicos reales por USB/Wi-Fi (`tb_audit/adb_client.py`, `tb_audit/doctor.py`, `talkback_audit.py`)**:
+  - Nuevos flags `--real-device` (exige telefono fisico conectado sin levantar AVD), `--list-devices` (inventario de moviles fisicos y emuladores con modelo, version de Android y estado de autorizacion RSA) y `--usb-proxy` (puente HTTP CONNECT por `adb reverse` para compartir la VPN corporativa del Mac con el movil fisico por cable USB).
+  - Navegacion y activacion TalkBack sin consola QEMU en dispositivos fisicos (`is_emulator() == False`): conmuta automaticamente `emu_swipe` y `emu_double_tap` al Default Keymap oficial de TalkBack (`Alt + DPAD_RIGHT` / `Alt + DPAD_LEFT` y `Alt + ENTER`), permitiendo auditar cualquier movil comercial sin root y manteniendo compatibilidad completa con `--apk <archivo.apk>` (`adb install -r -g`), `--manual`, `--record` (`screenrecord`) e inspeccion CDP de WebViews hibridos.
+  - Gestion tolerante de `WRITE_SECURE_SETTINGS` en telefonos comerciales: si el sistema restringe activar TalkBack por ADB, guia en consola para activarlo con los botones de volumen y espera automaticamente hasta detectar el servicio enlazado en `dumpsys accessibility`.
+
 ## [0.13.0] - 2026-12-09
 
 ### Añadido
